@@ -1,5 +1,6 @@
 // Budgets, governance blocks, Policy rules and extension fields.
-import { cell, h, section, table, yamlText } from './dom.js';
+import { conditionText } from '../model/index.js';
+import { cell, facts, h, section, table, yamlText } from './dom.js';
 
 const LIMITS = [
   ['maxCostUsd', (b) => b.maxCostUsd !== undefined ? `$${b.maxCostUsd}` : undefined],
@@ -43,8 +44,38 @@ export function renderGovernance(model) {
 
 export function renderPolicyRules(model) {
   if (model.kind !== 'Policy') return null;
-  const rows = model.rules.map((r) => [r.id ?? '–', cell(r.when), r.effect ?? '–', r.approval ? cell(r.approval) : '–', r.message ?? r.description ?? '–']);
+  const rows = model.rules.map((r) => [r.id ?? '–', conditionText(r.when) ?? cell(r.when), r.effect ?? '–', r.approval ? cell(r.approval) : '–', r.message ?? r.description ?? '–']);
   return section('rules', 'Policy rules', table('Policy rules', ['Rule', 'When', 'Effect', 'Approval', 'Message'], rows, { rowAttrs: (i) => ({ 'data-pointer': `/spec/rules/${i}` }) }), { count: model.rules.length });
+}
+
+/** Named schemas of a workflow (v1alpha5 spec 5.9): what step outputs and tool arguments must look like. */
+export function renderSchemas(model) {
+  if (!model.schemas.length) return null;
+  const rows = model.schemas.map((x) => [
+    h('code', {}, x.name),
+    x.ref ? `schema ${x.ref}` : x.type ?? '–',
+    x.fields?.length ? h('ul', { class: 'plain' }, x.fields.map((f) => h('li', {}, h('code', {}, f.name), f.required ? ' (required)' : ' (optional)', f.type ? `: ${f.type}` : ''))) : '–',
+    x.closed ? 'no' : 'yes',
+  ]);
+  const note = h('p', { class: 'muted' }, 'The runtime validates a step output or the arguments of a tool step against its schema before the value is passed on (spec 5.9).');
+  return section('schemas', 'Schemas', [note, table('Schemas', ['Schema', 'Type', 'Fields', 'Other fields allowed'], rows, { rowAttrs: (i) => ({ 'data-pointer': model.schemas[i].pointer }) })], { count: model.schemas.length });
+}
+
+/** A manifest of kind Model (v1alpha5 spec 6.1): one model with limits, price, defaults and profiles. */
+export function renderModelManifest(model) {
+  const m = model.modelManifest;
+  if (!m) return null;
+  const profiles = table('Profiles', ['Profile', 'Parameters'], m.profiles.map((p) => [h('code', {}, p.name), cell(p.parameters)]), { rowAttrs: (i) => ({ 'data-pointer': `/spec/profiles/${m.profiles[i].name}` }) });
+  return section('model', 'Model', [facts([
+    ['Provider', m.provider],
+    ['Name', m.name],
+    ['Versions', m.versions !== undefined ? cell(m.versions) : undefined],
+    ['Region', m.region],
+    ['Limits', m.limits ? cell(m.limits) : undefined],
+    ['Price', m.price ? cell(m.price) : undefined],
+    ['Approval', m.approval ? cell(m.approval) : undefined],
+    ['Default parameters', m.defaults ? cell(m.defaults) : undefined],
+  ]), profiles]);
 }
 
 export function renderExtensions(model, ctx) {

@@ -33,15 +33,14 @@ async function bundle(entry, out) {
   });
 }
 
-// Examples on the site: the current draft (v1alpha4, decision D24 of the specification) at
-// examples/<file>, older versions under examples/<version>/<file>. The current draft is also
-// copied to examples/v1alpha4/ without being listed, so links from the time it was the next
-// draft keep working.
+// Examples on the site: the current version (v1, decision D26 of the specification) at
+// examples/<file>, the alpha versions under examples/<version>/<file>.
 const EXAMPLE_SETS = [
-  { version: 'v1alpha4', dir: '' },
+  { version: 'v1', dir: '' },
+  { version: 'v1alpha5', dir: 'v1alpha5/' },
+  { version: 'v1alpha4', dir: 'v1alpha4/' },
   { version: 'v1alpha3', dir: 'v1alpha3/' },
   { version: 'v1alpha2', dir: 'v1alpha2/' },
-  { version: 'v1alpha4', dir: 'v1alpha4/', listed: false },
 ];
 
 /** Copy the manifest examples of one spec version; returns their paths relative to examples/. */

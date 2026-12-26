@@ -2,7 +2,7 @@
 import { NODE } from '../model/index.js';
 import { badge, cell, facts, h, s, section } from './dom.js';
 
-const TYPE_LABEL = { agent: 'agent', command: 'command', approval: 'approval', input: 'human input', workflow: 'workflow' };
+const TYPE_LABEL = { agent: 'agent', command: 'command', approval: 'approval', input: 'human input', workflow: 'workflow', tool: 'tool' };
 
 function edgePath(from, to) {
   const x1 = from.x + NODE.width / 2;
@@ -20,6 +20,7 @@ function stepLabel(step) {
   if (step.type === 'approval') return 'human approval';
   if (step.type === 'input') return 'human input';
   if (step.type === 'workflow') return step.workflow?.ref ? `workflow ${step.workflow.ref}` : 'workflow';
+  if (step.type === 'tool') return step.tool ? `tool ${step.tool.action}` : 'tool';
   return step.agent ? `agent ${step.agent}` : 'agent';
 }
 
@@ -33,7 +34,26 @@ function forEachText(f) {
 
 /** Spoken and written description of a child workflow call (v1alpha4 spec 5.6.6). */
 function workflowText(w) {
-  return `starts workflow ${w.ref ?? '?'}${w.version ? ` ${w.version}` : ''}, ${w.wait ? 'waits for it to finish' : 'does not wait'}`;
+  return `starts workflow ${w.ref ?? '?'}${w.version ? ` ${w.version}` : ''}${w.digest ? ', pinned by digest' : ''}, ${w.wait ? 'waits for it to finish' : 'does not wait'}`;
+}
+
+/** Description of a tool step (v1alpha5 spec 5.6.7): which tool, and that no model is involved. */
+function toolText(t) {
+  return `calls ${t.name ?? '?'}${t.server ? ` of MCP server ${t.server}` : ' (built-in tool)'} directly, without a model`;
+}
+
+/** A schema summary as text: the name of a referenced schema, or the fields of an inline one (spec 5.9). */
+export function schemaText(schema) {
+  if (!schema) return undefined;
+  if (schema.ref) return `schema ${schema.ref}`;
+  const fields = schema.fields.map((f) => `${f.name}${f.required ? '' : '?'}${f.type ? `: ${f.type}` : ''}`);
+  return `${schema.type ?? 'schema'}${fields.length ? ` { ${fields.join(', ')} }` : ''}${schema.closed ? ', no other fields' : ''}`;
+}
+
+function outputText(o) {
+  const schema = o.schema ? `${schemaText(o.schema)}${o.onInvalid === 'retry' ? ', retried when invalid' : ''}` : undefined;
+  const notes = [o.classification, schema].filter(Boolean);
+  return `${o.name}${notes.length ? ` (${notes.join('; ')})` : ''}`;
 }
 
 /** Two offset cards behind the node box: the step runs several times. */
@@ -87,12 +107,16 @@ export function renderSteps(model, ctx) {
     h('h3', {}, h('button', { type: 'button', class: 'link', onclick: () => ctx.navigate(st.pointer) }, st.id), ' ', badge(TYPE_LABEL[st.type] ?? st.type, `type-${st.type}`),
       st.forEach ? [' ', badge('for each', 'for-each', 'iteration over a list (spec 5.6.4)')] : null,
       st.when ? [' ', badge('conditional', 'when', 'runs only when its condition is true (spec 3.12)')] : null,
+      st.type === 'tool' ? [' ', badge('no model', 'ok', 'a tool step calls one tool with declared arguments and invokes no model (spec 5.6.7)')] : null,
       st.extensions.map((x) => badge(x, 'ext', 'extension field (spec 3.3)'))),
     facts([
       ['When', st.when ? h('code', {}, st.when) : undefined],
       ['For each', st.forEach ? forEachText(st.forEach) : undefined],
       ['Workflow', st.workflow ? workflowText(st.workflow) : undefined],
       ['Workflow inputs', st.workflow?.inputs],
+      ['Tool', st.tool ? toolText(st.tool) : undefined],
+      ['Arguments', st.args],
+      ['Arguments schema', schemaText(st.argsSchema)],
       ['Agent', st.agent],
       ['Task', st.task],
       ['Command', st.command ? h('code', {}, st.command) : undefined],
@@ -101,7 +125,7 @@ export function renderSteps(model, ctx) {
       ['Approval', st.approval],
       ['Human input', st.input],
       ['After', st.dependsOn],
-      ['Outputs', st.outputs.map((o) => `${o.name}${o.classification ? ` (${o.classification})` : ''}`)],
+      ['Outputs', st.outputs.map(outputText)],
       ['Timeout', st.timeout],
       ['Retries', st.retries],
       ['Budget', st.budget ? cell(st.budget) : undefined],
