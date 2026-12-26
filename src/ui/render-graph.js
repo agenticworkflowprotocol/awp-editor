@@ -39,6 +39,11 @@ function workflowText(w) {
 
 /** Description of a tool step (v1alpha5 spec 5.6.7): which tool, and that no model is involved. */
 function toolText(t) {
+  if (t.http) {
+    if (!t.http.known) return `calls ${t.name ?? '?'} of HTTP API ${t.http.api}, which declares no such operation`;
+    const parts = [t.http.query?.length ? `query: ${t.http.query.join(', ')}` : null, t.http.body ? `JSON body: ${t.http.body}` : null].filter(Boolean);
+    return `sends ${t.http.method ?? '?'} ${t.http.url} (operation ${t.name} of HTTP API ${t.http.api}${parts.length ? `; ${parts.join('; ')}` : ''}) directly, without a model`;
+  }
   return `calls ${t.name ?? '?'}${t.server ? ` of MCP server ${t.server}` : ' (built-in tool)'} directly, without a model`;
 }
 

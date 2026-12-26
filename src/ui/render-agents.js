@@ -59,9 +59,14 @@ export function renderServersAndSecrets(model) {
   const servers = table('MCP servers', ['Server', 'Transport', 'URL or image', 'Version', 'Auth'], model.mcpServers.map((m) => [
     m.name ?? '–', m.transport ?? '–', m.url ?? m.image ?? '–', m.version ?? '–', m.auth?.secretRef ? `secret ${m.auth.secretRef}` : '–',
   ]), { rowAttrs: (i) => ({ 'data-pointer': `/spec/mcpServers/${i}` }) });
+  const authText = (a) => (a.auth?.secretRef ? `secret ${a.auth.secretRef} (${a.auth.scheme === 'header' ? `header ${a.auth.header ?? '?'}` : a.auth.scheme})` : '–');
+  const httpApis = table('HTTP APIs', ['API', 'Base URL', 'Auth', 'Fixed headers', 'Operations'], (model.httpApis ?? []).map((a) => [
+    a.name ?? '–', a.baseUrl ?? '–', authText(a), a.headers.length ? a.headers.map((x) => x.name).join(', ') : '–',
+    cell(a.operations.map((o) => `${o.name ?? '?'}: ${o.method ?? '?'} ${o.path ?? '?'}`)),
+  ]), { rowAttrs: (i) => ({ 'data-pointer': `/spec/httpApis/${i}` }) });
   const secrets = table('Secrets', ['Secret', 'Source', 'Scope'], model.secrets.map((x) => [x.name ?? '–', x.source ?? '–', x.scope.length ? x.scope.join(', ') : '–']),
     { rowAttrs: (i) => ({ 'data-pointer': `/spec/secrets/${i}` }) });
   const groups = Object.entries(model.actionGroups);
   const groupTable = table('Action groups', ['Group', 'Actions'], groups.map(([g, members]) => [h('code', {}, g), cell(members)]));
-  return section('connections', 'MCP servers, secrets and action groups', [servers, secrets, groupTable]);
+  return section('connections', 'MCP servers, HTTP APIs, secrets and action groups', [servers, httpApis, secrets, groupTable]);
 }

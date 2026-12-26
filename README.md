@@ -28,7 +28,7 @@ the kind `Model`), and the alpha versions `v1alpha5` to `v1alpha1`.
 | Steps, Agents | Task, outputs, timeout, retries; model, tools, instructions |
 | Tools and permissions | Every exposed action with the static decision of `permissions`, policy shorthands and `approval.requiredFor` |
 | Triggers and inputs, Budgets, Governance | Start conditions, nested limits, approval, policies, data and model policy, audit |
-| MCP servers, secrets, action groups | Connections and grants |
+| MCP servers, HTTP APIs, secrets, action groups | Connections and grants |
 | Extension fields | Every `x-` field with its location |
 
 The permissions view is static: it shows what the manifest says. `Policy` manifests, data and model
