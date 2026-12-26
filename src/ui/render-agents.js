@@ -1,4 +1,5 @@
 // Agents, tools and permissions, MCP servers and secrets.
+import { referenceText } from '../model/index.js';
 import { badge, cell, facts, h, section, table } from './dom.js';
 
 function toolsText(t) {
@@ -8,6 +9,8 @@ function toolsText(t) {
 
 function modelText(m) {
   if (!m) return undefined;
+  // v1alpha5 spec 5.4.3: a reference to a Model, optionally with one of its profiles and own parameters.
+  if (m.ref) return `Model ${referenceText(m.ref)}${m.profile ? `, profile ${m.profile}` : ''}${m.parameters ? `, parameters ${Object.entries(m.parameters).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(' ')}` : ''}`;
   return [m.provider, m.name].filter(Boolean).join(' / ') + (m.version ? ` ${m.version}` : '') + (m.region ? ` (${m.region})` : '');
 }
 
@@ -17,9 +20,9 @@ export function renderAgents(model, ctx) {
     h('h3', {}, h('button', { type: 'button', class: 'link', onclick: () => ctx.navigate(a.pointer) }, a.id), ' ', a.form !== 'inline' ? badge(a.form, 'neutral') : null),
     facts([
       ['Model', modelText(a.model)],
-      ['Reference', a.ref],
+      ['Reference', referenceText(a.ref)],
       ['Endpoint', a.url],
-      ['Prompt', a.promptRef ? `${a.promptRef.name ?? ''} ${a.promptRef.version ?? ''}`.trim() : undefined],
+      ['Prompt', a.promptRef ? referenceText(a.promptRef) : undefined],
       ['Tools', a.tools.length ? h('ul', { class: 'plain' }, a.tools.map((t) => h('li', {}, toolsText(t)))) : 'none'],
       ['Permissions', a.permissions ? `own (default ${a.permissions.default ?? 'deny'})` : undefined],
       ['Budget', a.budget ? cell(a.budget) : undefined],
@@ -45,10 +48,10 @@ export function renderActions(model) {
     a.exposedTo.join(', '),
     a.exposure === 'all-tools' ? h('span', { class: 'muted', title: 'The agent gets all tools of the server; this tool is known from other parts of the manifest.' }, 'all tools of the server') : 'listed',
     decisionCell(a),
-    a.approval.length ? badge('required', 'warn', `approval.requiredFor: ${a.approval.join(', ')}`) : '–',
+    a.approval.length ? badge('required', 'warn', `approval required by: ${a.approval.join(', ')}`) : '–',
     a.groups.length ? a.groups.join(', ') : '–',
   ]);
-  const note = h('p', { class: 'muted' }, 'Static view of permissions (spec 7.5), policy shorthands (spec 8.1) and approval.requiredFor (spec 7.6). Policy manifests, data and model policies and runtime rules can still deny an action or require approval.');
+  const note = h('p', { class: 'muted' }, 'Static view of permissions (spec 7.5), policy shorthands (spec 8.1) and approval.requiredFor (spec 7.6). A tool step is governed by the workflow permissions only. Policy manifests, data and model policies and runtime rules can still deny an action or require approval.');
   return section('actions', 'Tools and permissions', [note, table('Tools and permissions', ['Action', 'Exposed to', 'Exposure', 'Permission', 'Approval', 'Groups'], rows)], { count: model.actions.length });
 }
 

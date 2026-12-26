@@ -4,7 +4,7 @@ import { validateManifest, validateText } from '@agenticworkflowprotocol/validat
 import { buildModel, locate, parseSource } from '../model/index.js';
 import { h } from './dom.js';
 import { renderAgents, renderActions, renderServersAndSecrets } from './render-agents.js';
-import { renderBudgets, renderExtensions, renderGovernance, renderPolicyRules } from './render-governance.js';
+import { renderBudgets, renderExtensions, renderGovernance, renderModelManifest, renderPolicyRules, renderSchemas } from './render-governance.js';
 import { renderGraph, renderSteps } from './render-graph.js';
 import { renderHeader, renderMetadataFacts, renderProblems, renderTriggersAndInputs } from './render-overview.js';
 import viewerCss from './viewer.css';
@@ -153,6 +153,8 @@ export class AwpViewer extends HTMLElement {
       renderProblems(this.#result, ctx.navigate),
       renderGraph(model, ctx),
       renderSteps(model, ctx),
+      renderSchemas(model),
+      renderModelManifest(model),
       renderAgents(model, ctx),
       renderActions(model),
       renderPolicyRules(model),

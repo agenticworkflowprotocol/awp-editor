@@ -4,6 +4,39 @@ All notable changes are documented in this file. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0] - 2026-12-26
+
+### Added
+
+- AWP `v1`, the stable API version (decision D26 of the specification). It has the content of
+  `v1alpha5` and is read the same way.
+- AWP `v1alpha5` (decision D25 of the specification), with these changes compared to `v1alpha4`:
+  - Tool steps (`type: tool`, spec 5.6.7): the view model carries `tool` (`server`, `name`,
+    `action`), `args` and `argsSchema`; the graph node shows the tool; the step card says that no
+    model is involved and shows the arguments; the tool is listed under "Tools and permissions" as
+    an action of the step, decided by the workflow permissions only.
+  - Schemas (spec 5.9): a "Schemas" section lists `spec.schemas` with their fields; outputs show
+    their schema and `onInvalid`.
+  - References by name (spec 3.13): `agents[].ref`, `promptRef` and `model.ref` are shown as
+    `name@version`, with the digest when there is one; workflow steps show a digest pin.
+  - Models: an agent's model object with `ref`, `profile` and `parameters`; a manifest of kind
+    `Model` (spec 6.1) gets a "Model" section with limits, price, defaults and profiles.
+  - Policy syntax (spec 8.1, 8.3): shorthand enums (`git.push: deny`, `requireApproval`) are read
+    for the permission view, next to the boolean shorthands of older versions; rule conditions
+    written as match expressions are shown as text.
+- New exports of the view model: `referenceText`, `schemaSummary`, `conditionText`,
+  `SHORTHANDS_V1ALPHA5`, `shorthandApprovals`.
+- Requires `@agenticworkflowprotocol/validator` 1.0.0 (`v1`, `v1alpha5`).
+
+### Changed
+
+- **Breaking:** `v1` is the current version. The website starts with a `v1` manifest, and
+  `examples/<file>` now serves the `v1` examples; the `v1alpha4` examples are at
+  `examples/v1alpha4/<file>` and the `v1alpha5` examples at `examples/v1alpha5/<file>`, both
+  listed as older sets.
+- Viewer and editor show `v1alpha1` to `v1alpha4` manifests as before.
+- This package is `1.0.0`: its API follows Semantic Versioning from here on.
+
 ## [0.4.0] - 2026-11-27
 
 ### Added

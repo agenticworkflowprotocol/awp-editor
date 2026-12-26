@@ -2,10 +2,10 @@
 // without any DOM. Tolerant of invalid input: missing or wrongly typed fields become empty values,
 // so a manifest can be shown while it is being written.
 import { layoutSteps } from './graph.js';
-import { approvalKeys, combine, groupsOf, shorthandDenials } from './permissions.js';
+import { approvalKeys, combine, groupsOf, shorthandApprovals, shorthandDenials } from './permissions.js';
 
 export { layoutSteps, NODE } from './graph.js';
-export { SHORTHANDS, approvalKeys, combine, decide, groupsOf, keyMatches, shorthandDenials } from './permissions.js';
+export { SHORTHANDS, SHORTHANDS_V1ALPHA5, approvalKeys, combine, decide, groupsOf, keyMatches, shorthandApprovals, shorthandDenials } from './permissions.js';
 export { documentAt, locate, parseSource, pointerAt } from './source.js';
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -28,12 +28,47 @@ function toolSources(tools) {
   }));
 }
 
+/** Text of a reference by name (v1alpha5 spec 3.13): `name@version`, with the digest when pinned by it. */
+export function referenceText(ref) {
+  if (typeof ref === 'string') return ref;
+  if (!isObj(ref)) return undefined;
+  return `${ref.name ?? '?'}${ref.version !== undefined ? `@${ref.version}` : ''}${typeof ref.digest === 'string' ? ` (${ref.digest.slice(0, 19)}…)` : ''}`;
+}
+
+/** Model object of an agent: inline, or from v1alpha5 on a reference to a `Model` (spec 5.4.3). */
+function modelOf(m) {
+  if (!isObj(m)) return undefined;
+  return {
+    provider: str(m.provider), name: str(m.name), version: str(m.version), region: str(m.region),
+    ...(isObj(m.ref) ? { ref: m.ref } : {}),
+    ...(str(m.profile) ? { profile: m.profile } : {}),
+    ...(isObj(m.parameters) ? { parameters: m.parameters } : {}),
+  };
+}
+
+/** A schema as the viewer shows it: a reference to a named schema, or its type and fields (spec 5.9). */
+export function schemaSummary(schema) {
+  if (!isObj(schema)) return undefined;
+  if (typeof schema.$ref === 'string') return { ref: schema.$ref.replace(/^#\/spec\/schemas\//, '') };
+  const properties = isObj(schema.properties) ? schema.properties : {};
+  const required = new Set(list(schema.required).map(String));
+  return {
+    type: Array.isArray(schema.type) ? schema.type.join(' | ') : str(schema.type),
+    closed: schema.additionalProperties === false,
+    fields: Object.entries(properties).map(([name, p]) => ({
+      name,
+      required: required.has(name),
+      type: !isObj(p) ? undefined : typeof p.$ref === 'string' ? p.$ref.replace(/^#\/spec\/schemas\//, '') : Array.isArray(p.enum) ? `one of ${p.enum.map((v) => JSON.stringify(v)).join(', ')}` : Array.isArray(p.type) ? p.type.join(' | ') : str(p.type),
+    })),
+  };
+}
+
 function agentOf(a, i, base = '/spec/agents') {
   return {
     id: str(a.id) ?? `#${i}`,
     pointer: `${base}/${i}`,
     form: a.protocol === 'a2a' ? 'remote' : a.ref ? 'reference' : 'inline',
-    model: isObj(a.model) ? { provider: str(a.model.provider), name: str(a.model.name), version: str(a.model.version), region: str(a.model.region) } : undefined,
+    model: modelOf(a.model),
     instructions: str(a.instructions),
     promptRef: isObj(a.promptRef) ? a.promptRef : undefined,
     ref: isObj(a.ref) ? a.ref : str(a.ref),
@@ -53,7 +88,10 @@ function stepOf(s, i) {
     agent: str(s.agent),
     task: str(s.task),
     dependsOn: list(s.dependsOn).map(String),
-    outputs: list(s.outputs).filter(isObj).map((o) => ({ name: String(o.name ?? ''), classification: str(o.classification), description: str(o.description) })),
+    outputs: list(s.outputs).filter(isObj).map((o) => ({
+      name: String(o.name ?? ''), classification: str(o.classification), description: str(o.description),
+      ...(isObj(o.schema) ? { schema: schemaSummary(o.schema), onInvalid: str(o.onInvalid) ?? 'fail' } : {}),
+    })),
     timeout: str(s.timeout),
     retries: typeof s.retries === 'number' ? s.retries : undefined,
     budget: isObj(s.budget) ? s.budget : undefined,
@@ -65,6 +103,10 @@ function stepOf(s, i) {
     forEach: forEachOf(s.forEach),
     when: str(s.when),
     workflow: workflowCallOf(s.workflow),
+    // v1alpha5 spec 5.6.7: one tool call with declared arguments, no model and no agent.
+    tool: isObj(s.tool) ? { server: str(s.tool.server), name: str(s.tool.name), action: [str(s.tool.server), str(s.tool.name) ?? '?'].filter(Boolean).join('.') } : undefined,
+    args: isObj(s.args) ? s.args : undefined,
+    argsSchema: schemaSummary(s.argsSchema),
     // v1alpha1/v1alpha2: x- keys on the step; v1alpha3: keys of the step's `extensions` object.
     extensions: [...Object.keys(s).filter((k) => k.startsWith('x-')), ...Object.keys(isObj(s.extensions) ? s.extensions : {})],
   };
@@ -87,6 +129,7 @@ function workflowCallOf(w) {
   return {
     ref: str(w.ref),
     version: str(w.version),
+    ...(str(w.digest) ? { digest: w.digest } : {}),
     inputs: isObj(w.inputs) ? w.inputs : undefined,
     wait: w.wait !== false,
   };
@@ -142,6 +185,8 @@ export function actionsOf({ agents, steps, spec }) {
   for (const s of steps) if (s.type === 'command') add('shell.execute', `step ${s.id}`, 'listed');
   // Starting the child execution of a workflow step is an action (v1alpha4 spec 5.6.6).
   for (const s of steps) if (s.type === 'workflow') add('workflow.start', `step ${s.id}`, 'listed');
+  // A tool step calls its tool itself; only the workflow permissions apply to it (v1alpha5 spec 5.6.7).
+  for (const s of steps) if (s.type === 'tool' && s.tool?.name) add(s.tool.action, `step ${s.id}`, 'listed');
 
   return [...rows.values()].sort((x, y) => x.action.localeCompare(y.action)).map((row) => {
     const perAgent = row.exposedTo.map((by) => {
@@ -156,7 +201,7 @@ export function actionsOf({ agents, steps, spec }) {
       // Allowed by permissions for at least one agent or step that has it.
       allowed: perAgent.some((p) => p.allowed),
       deniedByPolicy: shorthandDenials(spec.policies, row.action, groups),
-      approval: approvalKeys(spec.approval, row.action, groups),
+      approval: [...approvalKeys(spec.approval, row.action, groups), ...shorthandApprovals(spec.policies, row.action, groups)],
     };
   });
 }
@@ -176,11 +221,31 @@ function governanceOf(spec) {
   return keys.filter((k) => spec[k] !== undefined).map((k) => ({ key: k, pointer: `/spec/${k}`, value: spec[k] }));
 }
 
-const KRM_VERSIONS = ['v1alpha3', 'v1alpha4'];
+const KRM_VERSIONS = ['v1alpha3', 'v1alpha4', 'v1alpha5', 'v1'];
 
 /** Whether the governance fields of a document are in spec (v1alpha3 and later). */
 function usesSpecGovernance(doc) {
   return typeof doc.apiVersion === 'string' && KRM_VERSIONS.some((v) => doc.apiVersion.endsWith(`/${v}`));
+}
+
+/** A rule condition as text: a list of match expressions (v1alpha5 spec 8.3) or the map of older versions. */
+export function conditionText(when) {
+  if (Array.isArray(when)) {
+    return when.filter(isObj).map((e) => `${e.key ?? '?'} ${e.operator ?? '?'} ${list(e.values).length === 1 ? e.values[0] : `[${list(e.values).join(', ')}]`}`).join(' and ');
+  }
+  return undefined;
+}
+
+/** Fields of a manifest of kind `Model` (v1alpha5 spec 6.1). */
+function modelManifestOf(spec) {
+  return {
+    provider: str(spec.provider), name: str(spec.name), versions: spec.versions, region: str(spec.region),
+    limits: isObj(spec.limits) ? spec.limits : undefined,
+    price: isObj(spec.price) ? spec.price : undefined,
+    approval: isObj(spec.approval) ? spec.approval : undefined,
+    defaults: isObj(spec.defaults) ? spec.defaults : undefined,
+    profiles: Object.entries(isObj(spec.profiles) ? spec.profiles : {}).map(([name, parameters]) => ({ name, parameters })),
+  };
 }
 
 /**
@@ -229,6 +294,8 @@ export function buildModel(manifest) {
     budgets: budgetsOf(spec, agents, steps),
     governance: governanceOf(spec),
     rules: kind === 'Policy' ? list(spec.rules).filter(isObj) : [],
+    schemas: Object.entries(isObj(spec.schemas) ? spec.schemas : {}).map(([name, schema]) => ({ name, pointer: `/spec/schemas/${escape(name)}`, ...schemaSummary(schema) })),
+    modelManifest: kind === 'Model' ? modelManifestOf(spec) : undefined,
     extensions: extensionFields(doc),
   };
 }

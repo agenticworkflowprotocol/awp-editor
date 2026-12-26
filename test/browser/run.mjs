@@ -80,10 +80,10 @@ const viewerText = (p, selector) => p.evaluate((sel) => {
   check((await viewerText(p, '.node')).length === 3, 'example vulnerability-fixer has three steps');
   check((await viewerText(p, '#awp-actions tbody tr')).length > 3, 'tools and permissions table is filled');
 
-  // The examples at the top level are the current draft v1alpha4: version from spec, valid.
-  check((await p.locator('awp-editor').evaluate((el) => el.value)).includes('/v1alpha4'), 'the top-level examples are v1alpha4');
-  check((await viewerText(p, '.title .version')).join().trim() !== '', 'v1alpha4 example shows its version from spec');
-  check((await viewerText(p, '.head .badge')).some((t) => t.startsWith('valid')), 'v1alpha4 example is valid');
+  // The examples at the top level are the current version v1: version from spec, valid.
+  check(/\/v1\n/.test(await p.locator('awp-editor').evaluate((el) => el.value)), 'the top-level examples are v1');
+  check((await viewerText(p, '.title .version')).join().trim() !== '', 'v1 example shows its version from spec');
+  check((await viewerText(p, '.head .badge')).some((t) => t.startsWith('valid')), 'v1 example is valid');
 
   // Older versions stay supported: a v1alpha3 example from the subfolder, version from spec, valid.
   await p.selectOption('#example', 'v1alpha3/vulnerability-fixer.workflow.yaml');
@@ -139,16 +139,15 @@ const viewerText = (p, selector) => p.evaluate((sel) => {
   await close();
 }
 {
-  // v1alpha4 (current draft): conditional workflow step with the called workflow on the node. The
-  // examples/v1alpha4/ path is kept for links from the time v1alpha4 was the next draft.
+  // Conditional workflow step with the called workflow on the node, in the current version v1.
   const { p, errors, close } = await page('viewer.html?url=examples/cve-risk-then-fix.yaml');
   await p.waitForFunction(() => document.querySelector('awp-viewer')?.shadowRoot?.querySelector('.title'));
   check((await viewerText(p, '.node.type-workflow .node-sub')).join() === 'workflow cve-fixer', 'workflow step shows the called workflow');
   const label = await p.evaluate(() => document.querySelector('awp-viewer').shadowRoot.querySelector('.node.conditional').getAttribute('aria-label'));
   check(label.includes('only when steps.risk.outputs.affected == true'), 'conditional step has an accessible description');
   check((await viewerText(p, '.badge.when')).length === 1, 'step card has a conditional badge');
-  check((await viewerText(p, '.head .badge')).some((t) => t.startsWith('valid')), 'v1alpha4 example is valid');
-  check(errors.length === 0, 'viewer renders v1alpha4 without errors');
+  check((await viewerText(p, '.head .badge')).some((t) => t.startsWith('valid')), 'v1 example with a workflow step is valid');
+  check(errors.length === 0, 'viewer renders the workflow step example without errors');
   await close();
 }
 {
@@ -156,6 +155,29 @@ const viewerText = (p, selector) => p.evaluate((sel) => {
   await p.waitForFunction(() => document.querySelector('awp-viewer')?.shadowRoot?.querySelector('.title'));
   check((await viewerText(p, '.head .badge')).some((t) => t.startsWith('valid')), 'examples/v1alpha4/ still serves the v1alpha4 examples');
   check(errors.length === 0, 'viewer renders examples/v1alpha4/ without errors');
+  await close();
+}
+{
+  // v1: tool steps without a model, schemas between the steps.
+  const { p, errors, close } = await page('viewer.html?url=examples/ticket-optimizer.workflow.yaml');
+  await p.waitForFunction(() => document.querySelector('awp-viewer')?.shadowRoot?.querySelector('.title'));
+  check((await viewerText(p, '.node.type-tool .node-sub')).join() === 'tool jira.getTicket,tool jira.writeTicket', 'tool steps show the tool they call');
+  check((await viewerText(p, '#awp-steps .badge.ok')).filter((t) => t === 'no model').length === 2, 'tool step cards say that no model is involved');
+  const text = (await viewerText(p, '#awp-steps, #awp-schemas, #awp-actions')).join(' ');
+  check(text.includes('schema TicketUpdate, retried when invalid'), 'an output shows its schema and what happens when it is invalid');
+  check(text.includes('Ticket') && text.includes('summary (required): string'), 'named schemas are listed with their fields');
+  check(text.includes('jira.writeTicket') && text.includes('step write'), 'the tool of a tool step is listed as an action of that step');
+  check((await viewerText(p, '.head .badge')).some((t) => t.startsWith('valid')), 'v1 tool step example is valid');
+  check(errors.length === 0, 'viewer renders tool steps without errors');
+  await close();
+}
+{
+  // The alpha versions stay supported: kind Model from the v1alpha5 examples.
+  const { p, errors, close } = await page('viewer.html?url=examples/v1alpha5/example-small.model.yaml');
+  await p.waitForFunction(() => document.querySelector('awp-viewer')?.shadowRoot?.querySelector('.title'));
+  check((await viewerText(p, '#awp-model')).join().includes('Provider'), 'kind Model shows provider, limits and profiles');
+  check((await viewerText(p, '.head .badge')).some((t) => t.startsWith('valid')), 'v1alpha5 Model example is valid');
+  check(errors.length === 0, 'viewer renders a Model without errors');
   await close();
 }
 {
@@ -167,7 +189,7 @@ const viewerText = (p, selector) => p.evaluate((sel) => {
 
 // 3. Accessibility of every page in both colour schemes (axe needs an inline script: bypass CSP).
 for (const colorScheme of ['light', 'dark']) {
-  for (const path of ['', 'viewer.html?url=examples/vulnerability-fixer.workflow.yaml', 'viewer.html?url=examples/v1alpha2/image-review.workflow.yaml', 'viewer.html?url=examples/v1alpha3/vulnerability-fixer.run.yaml', 'viewer.html?url=examples/cve-risk-then-fix.yaml', 'embed.html']) {
+  for (const path of ['', 'viewer.html?url=examples/vulnerability-fixer.workflow.yaml', 'viewer.html?url=examples/v1alpha2/image-review.workflow.yaml', 'viewer.html?url=examples/v1alpha3/vulnerability-fixer.run.yaml', 'viewer.html?url=examples/cve-risk-then-fix.yaml', 'viewer.html?url=examples/ticket-optimizer.workflow.yaml', 'viewer.html?url=examples/v1alpha5/example-small.model.yaml', 'embed.html']) {
     const context = await browser.newContext({ colorScheme, bypassCSP: true });
     const p = await context.newPage();
     await p.goto(base + path);

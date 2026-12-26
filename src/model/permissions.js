@@ -60,11 +60,32 @@ export const SHORTHANDS = [
   { path: ['production', 'allow'], action: 'production.deploy' },
 ];
 
-/** Shorthands set to `false` that deny an action, as `policies.<a>.<b>` strings. */
+/**
+ * Policy shorthands of v1alpha5 (spec 8.1): the value is `deny` or `requireApproval`, and an
+ * absent shorthand decides nothing.
+ */
+export const SHORTHANDS_V1ALPHA5 = [
+  { path: ['git', 'push'], action: 'git.push' },
+  { path: ['git', 'forcePush'], action: 'git.forcePush' },
+  { path: ['git', 'merge'], action: 'git.merge' },
+  { path: ['pullRequest', 'create'], action: 'pullRequest.create' },
+  { path: ['production', 'deploy'], action: 'production.deploy' },
+];
+
+const shorthandsWith = (policies, action, groups, list, value) => (!policies || typeof policies !== 'object' ? []
+  : list.filter(({ path: [a, b], action: target }) => policies[a]?.[b] === value && keyMatches(target, action, groups)).map(({ path }) => `policies.${path.join('.')}`));
+
+/**
+ * Shorthands that deny an action, as `policies.<a>.<b>` strings: set to `false` up to v1alpha4,
+ * set to `deny` in v1alpha5. The two forms use different field names, so both are read.
+ */
 export function shorthandDenials(policies, action, groups = {}) {
-  if (!policies || typeof policies !== 'object') return [];
-  return SHORTHANDS.filter(({ path: [a, b], action: target }) => policies[a]?.[b] === false && keyMatches(target, action, groups))
-    .map(({ path }) => `policies.${path.join('.')}`);
+  return [...shorthandsWith(policies, action, groups, SHORTHANDS, false), ...shorthandsWith(policies, action, groups, SHORTHANDS_V1ALPHA5, 'deny')];
+}
+
+/** Shorthands of v1alpha5 set to `requireApproval` that match an action. */
+export function shorthandApprovals(policies, action, groups = {}) {
+  return shorthandsWith(policies, action, groups, SHORTHANDS_V1ALPHA5, 'requireApproval');
 }
 
 /** Groups (including well-known actions) that contain an action. */

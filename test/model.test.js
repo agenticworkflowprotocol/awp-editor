@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
-import { buildModel, combine, decide, layoutSteps, locate, parseSource, pointerAt, shorthandDenials } from '../src/model/index.js';
+import { buildModel, combine, conditionText, decide, layoutSteps, locate, parseSource, pointerAt, referenceText, shorthandApprovals, shorthandDenials } from '../src/model/index.js';
 
 const vendorSpec = new URL('../node_modules/@agenticworkflowprotocol/validator/vendor/awp/spec/', import.meta.url);
 const examplesOf = (version) => fileURLToPath(new URL(`${version}/examples/`, vendorSpec));
@@ -11,9 +11,9 @@ const examplesDir = examplesOf('v1alpha1');
 const example = (name, dir = examplesDir) => readFileSync(dir + name, 'utf8');
 
 test('every manifest example of the specification builds a model', () => {
-  for (const version of ['v1alpha1', 'v1alpha2', 'v1alpha3', 'v1alpha4']) {
+  for (const version of ['v1alpha1', 'v1alpha2', 'v1alpha3', 'v1alpha4', 'v1alpha5', 'v1']) {
     const dir = examplesOf(version);
-    const files = readdirSync(dir).filter((f) => /\.(workflow|agent|policy|run)\.yaml$/.test(f));
+    const files = readdirSync(dir).filter((f) => /\.(workflow|agent|policy|run|model)\.yaml$/.test(f));
     assert.ok(files.length >= 5, version);
     for (const f of files) {
       const m = buildModel(parse(example(f, dir)));
@@ -173,4 +173,82 @@ test('source positions: pointer to line and offset to pointer, also in later doc
   assert.deepEqual(pointerAt(source, offset), { document: 0, pointer: '/spec/workflow/2/command' });
   const multi = `a: 1\n---\nkind: Workflow\nspec:\n  workflow:\n    - id: s\n`;
   assert.deepEqual(pointerAt(parseSource(multi), multi.indexOf('id: s') + 1), { document: 1, pointer: '/spec/workflow/0/id' });
+});
+
+test('ticket-optimizer (v1alpha5): tool steps without a model, schemas between the steps', () => {
+  const m = buildModel(parse(example('ticket-optimizer.workflow.yaml', examplesOf('v1alpha5'))));
+  assert.equal(m.version, '0.1.0', 'v1alpha5 keeps the governance fields in spec');
+  assert.deepEqual(m.steps.map((s) => [s.id, s.type, s.agent, s.tool?.action]), [['read', 'tool', undefined, 'jira.getTicket'], ['optimize', 'agent', 'optimizer', undefined], ['write', 'tool', undefined, 'jira.writeTicket']]);
+  // The agent has no tools: only the tool steps expose the actions of the ticket server.
+  assert.deepEqual(m.agents[0].tools, []);
+  assert.deepEqual(m.actions.map((a) => [a.action, a.exposedTo, a.allowed]), [['jira.getTicket', ['step read'], true], ['jira.writeTicket', ['step write'], true]]);
+  // Only the workflow permissions apply to a tool step.
+  assert.deepEqual(m.actions[1].permission[0].levels.map((l) => l.scope), ['workflow']);
+  assert.deepEqual(m.steps[0].outputs[0].schema, { ref: 'Ticket' });
+  assert.equal(m.steps[0].outputs[0].onInvalid, 'fail');
+  assert.equal(m.steps[1].outputs[0].onInvalid, 'retry');
+  assert.deepEqual(m.steps[2].args, { id: '${{ steps.read.outputs.ticket.id }}', fields: '${{ steps.optimize.outputs.update }}' });
+  assert.equal(m.steps[2].argsSchema.closed, true);
+  assert.deepEqual(m.steps[2].argsSchema.fields.map((f) => [f.name, f.required, f.type]), [['id', true, 'string'], ['fields', true, 'TicketUpdate']]);
+  assert.deepEqual(m.schemas.map((s) => [s.name, s.pointer, s.type, s.fields.length]), [['Ticket', '/spec/schemas/Ticket', 'object', 3], ['TicketUpdate', '/spec/schemas/TicketUpdate', 'object', 2]]);
+  assert.deepEqual(m.agents[0].model.parameters, { temperature: 0.2 });
+});
+
+test('v1alpha5: built-in tool step, denied tool step, malformed tool steps are tolerated', () => {
+  const base = { apiVersion: 'awp.agenticworkflowprotocol.org/v1alpha5', kind: 'Workflow', metadata: { name: 'w' } };
+  const m = buildModel({ ...base, spec: { permissions: { default: 'deny', tools: { 'crm.read': { allow: true } } }, workflow: [
+    { id: 'a', type: 'tool', tool: { server: 'crm', name: 'read' } },
+    { id: 'b', type: 'tool', tool: { server: 'crm', name: 'delete' } },
+    { id: 'c', type: 'tool', tool: { name: 'http' } },
+    { id: 'd', type: 'tool' },
+    { id: 'e', type: 'tool', tool: 'crm.read', args: 'x', argsSchema: 5 },
+  ] } });
+  assert.deepEqual(m.actions.map((a) => [a.action, a.allowed]), [['crm.delete', false], ['crm.read', true], ['http', false]]);
+  assert.equal(m.steps[2].tool.server, undefined);
+  assert.equal(m.steps[3].tool, undefined);
+  assert.deepEqual([m.steps[4].tool, m.steps[4].args, m.steps[4].argsSchema], [undefined, undefined, undefined]);
+});
+
+test('v1alpha5: model references, references by name, kind Model', () => {
+  const dir = examplesOf('v1alpha5');
+  const model = buildModel(parse(example('example-small.model.yaml', dir)));
+  assert.equal(model.kind, 'Model');
+  assert.ok(model.modelManifest.provider && model.modelManifest.name);
+  assert.ok(model.modelManifest.profiles.length > 0);
+  assert.deepEqual(model.agents, []);
+  const m = buildModel({ apiVersion: 'awp.agenticworkflowprotocol.org/v1alpha5', kind: 'Workflow', metadata: { name: 'w' }, spec: { agents: [
+    { id: 'a', model: { ref: { name: 'example-small', version: '1.2.0' }, profile: 'precise', parameters: { maxOutputTokens: 512 } }, promptRef: { name: 'triage' } },
+    { id: 'b', ref: { name: 'shared-agent', digest: 'sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' } },
+  ] } });
+  assert.deepEqual(m.agents[0].model.ref, { name: 'example-small', version: '1.2.0' });
+  assert.equal(m.agents[0].model.profile, 'precise');
+  assert.equal(m.agents[1].form, 'reference');
+  assert.equal(referenceText(m.agents[0].model.ref), 'example-small@1.2.0');
+  assert.equal(referenceText(m.agents[0].promptRef), 'triage');
+  assert.equal(referenceText(m.agents[1].ref), 'shared-agent (sha256:0123456789ab…)');
+  assert.equal(referenceText('legacy-ref'), 'legacy-ref');
+});
+
+test('v1alpha5: policy shorthands as enums and match expressions', () => {
+  const policies = { git: { forcePush: 'deny', push: 'requireApproval' }, production: { deploy: 'deny' } };
+  assert.deepEqual(shorthandDenials(policies, 'git.forcePush'), ['policies.git.forcePush']);
+  assert.deepEqual(shorthandDenials(policies, 'git.push'), []);
+  assert.deepEqual(shorthandApprovals(policies, 'git.push'), ['policies.git.push']);
+  // The field names of older versions keep their meaning.
+  assert.deepEqual(shorthandDenials({ git: { allowPush: false } }, 'git.push'), ['policies.git.allowPush']);
+  assert.deepEqual(shorthandApprovals({ git: { allowPush: false } }, 'git.push'), []);
+  const fixer = buildModel(parse(example('vulnerability-fixer.workflow.yaml', examplesOf('v1alpha5'))));
+  assert.deepEqual(fixer.actions.find((a) => a.action === 'github.merge_pull_request').deniedByPolicy, ['policies.git.merge']);
+  assert.equal(conditionText([{ key: 'action', operator: 'in', values: ['git.push', 'git.merge'] }, { key: 'risk.level', operator: 'gte', values: ['high'] }]), 'action in [git.push, git.merge] and risk.level gte high');
+  assert.equal(conditionText({ action: { equals: 'git.push' } }), undefined, 'the map of older versions is shown as it is written');
+});
+
+test('v1: the stable version is read like v1alpha5', () => {
+  const m = buildModel(parse(example('ticket-optimizer.workflow.yaml', examplesOf('v1'))));
+  assert.equal(m.apiVersion, 'awp.agenticworkflowprotocol.org/v1');
+  assert.equal(m.version, '0.1.0', 'v1 keeps the governance fields in spec');
+  assert.deepEqual(m.steps.map((s) => s.type), ['tool', 'agent', 'tool']);
+  assert.deepEqual(m.actions.map((a) => a.action), ['jira.getTicket', 'jira.writeTicket']);
+  const alpha = buildModel(parse(example('ticket-optimizer.workflow.yaml', examplesOf('v1alpha5'))));
+  assert.deepEqual({ ...m, apiVersion: alpha.apiVersion }, alpha);
 });
