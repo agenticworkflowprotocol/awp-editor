@@ -194,6 +194,52 @@ test('ticket-optimizer (v1alpha5): tool steps without a model, schemas between t
   assert.deepEqual(m.agents[0].model.parameters, { temperature: 0.2 });
 });
 
+test('v1 HTTP APIs: operations, the request of a tool step, malformed entries are tolerated', () => {
+  const doc = {
+    apiVersion: 'awp.agenticworkflowprotocol.org/v1',
+    kind: 'Workflow',
+    metadata: { name: 'http' },
+    spec: {
+      httpApis: [
+        { name: 'jira', baseUrl: 'https://tickets.example.com/rest/api/3/', auth: { secretRef: 'JIRA_TOKEN' }, headers: [{ name: 'Accept', value: 'application/json' }], operations: [
+          { name: 'getTicket', method: 'GET', path: '/issue/{id}', query: ['fields'] },
+          { name: 'writeTicket', method: 'PUT', path: '/issue/{id}', body: 'update' },
+        ] },
+        { name: 'keyed', baseUrl: 'https://api.example.com', auth: { secretRef: 'KEY', scheme: 'header', header: 'X-Api-Key' }, operations: 'none' },
+        'broken',
+      ],
+      permissions: { default: 'deny', tools: { 'jira.getTicket': { allow: true } } },
+      workflow: [
+        { id: 'read', type: 'tool', tool: { server: 'jira', name: 'getTicket' }, args: { id: 'ABC-1' } },
+        { id: 'write', type: 'tool', tool: { server: 'jira', name: 'writeTicket' } },
+        { id: 'gone', type: 'tool', tool: { server: 'jira', name: 'deleteTicket' } },
+        { id: 'mcp', type: 'tool', tool: { server: 'other', name: 'x' } },
+      ],
+    },
+  };
+  const m = buildModel(doc);
+  assert.deepEqual(m.httpApis.map((a) => [a.name, a.auth?.scheme, a.auth?.header, a.operations.length]), [['jira', 'bearer', undefined, 2], ['keyed', 'header', 'X-Api-Key', 0]]);
+  assert.deepEqual(m.httpApis[0].operations[0], { name: 'getTicket', description: undefined, method: 'GET', path: '/issue/{id}', query: ['fields'], body: undefined });
+  assert.deepEqual(m.steps[0].tool.http, { api: 'jira', known: true, method: 'GET', url: 'https://tickets.example.com/rest/api/3/issue/{id}', query: ['fields'], body: undefined });
+  assert.equal(m.steps[1].tool.http.body, 'update');
+  assert.deepEqual(m.steps[2].tool.http, { api: 'jira', known: false });
+  assert.equal('http' in m.steps[3].tool, false, 'a server that is not an HTTP API stays an MCP server');
+  // The actions of HTTP operations are governed like every other tool step.
+  assert.deepEqual(m.actions.map((a) => [a.action, a.allowed]), [['jira.deleteTicket', false], ['jira.getTicket', true], ['jira.writeTicket', false], ['other.x', false]]);
+  assert.deepEqual(buildModel({ kind: 'Agent', spec: { httpApis: [{ name: 'x' }] } }).httpApis, []);
+});
+
+test('ticket-optimizer-http (v1): the tool steps send declared HTTP requests', () => {
+  const m = buildModel(parse(example('ticket-optimizer-http.workflow.yaml', examplesOf('v1'))));
+  assert.deepEqual(m.httpApis.map((a) => [a.name, a.baseUrl, a.auth.secretRef, a.auth.scheme]), [['jira', 'https://tickets.example.com/rest/api/3', 'JIRA_TOKEN', 'bearer']]);
+  assert.deepEqual(m.steps.filter((s) => s.type === 'tool').map((s) => [s.id, s.tool.http.method, s.tool.http.url]), [
+    ['read', 'GET', 'https://tickets.example.com/rest/api/3/issue/{id}'],
+    ['write', 'PUT', 'https://tickets.example.com/rest/api/3/issue/{id}'],
+  ]);
+  assert.deepEqual(m.actions.map((a) => [a.action, a.allowed]), [['jira.getTicket', true], ['jira.writeTicket', true]]);
+  assert.deepEqual(m.mcpServers, []);
+});
+
 test('v1alpha5: built-in tool step, denied tool step, malformed tool steps are tolerated', () => {
   const base = { apiVersion: 'awp.agenticworkflowprotocol.org/v1alpha5', kind: 'Workflow', metadata: { name: 'w' } };
   const m = buildModel({ ...base, spec: { permissions: { default: 'deny', tools: { 'crm.read': { allow: true } } }, workflow: [

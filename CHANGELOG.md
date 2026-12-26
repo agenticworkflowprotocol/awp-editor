@@ -4,6 +4,22 @@ All notable changes are documented in this file. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-12-26
+
+### Added
+
+- HTTP APIs of AWP `v1` (AEP-0034, spec 5.5.5): the view model carries `httpApis` (base URL,
+  auth scheme, fixed headers, operations) and, on a tool step whose server is an HTTP API,
+  `tool.http` with the method and the URL of the request. The section "MCP servers, HTTP APIs,
+  secrets and action groups" lists the APIs with their operations; the step card says which
+  request the step sends. The actions of HTTP operations are listed under "Tools and
+  permissions" like every other tool step.
+- The example `ticket-optimizer-http.workflow.yaml` is in the example list.
+
+### Changed
+
+- Requires `@agenticworkflowprotocol/validator` 1.0.1.
+
 ## [1.0.0] - 2026-12-26
 
 ### Added

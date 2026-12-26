@@ -79,7 +79,40 @@ function agentOf(a, i, base = '/spec/agents') {
   };
 }
 
-function stepOf(s, i) {
+/** HTTP APIs of a workflow (v1 spec 5.5.5): a base URL and operations with a fixed method and path. */
+function httpApisOf(spec) {
+  return list(spec.httpApis).filter(isObj).map((a) => ({
+    name: str(a.name),
+    baseUrl: str(a.baseUrl),
+    auth: isObj(a.auth) ? { secretRef: str(a.auth.secretRef), scheme: str(a.auth.scheme) ?? 'bearer', header: str(a.auth.header) } : undefined,
+    headers: list(a.headers).filter(isObj).map((x) => ({ name: str(x.name), value: str(x.value) })),
+    operations: list(a.operations).filter(isObj).map((o) => ({
+      name: str(o.name),
+      description: str(o.description),
+      method: str(o.method),
+      path: str(o.path),
+      query: list(o.query).map(String),
+      body: str(o.body),
+    })),
+  }));
+}
+
+/** The request of a tool step on an HTTP API, or undefined when the server is not an HTTP API. */
+function httpRequestOf(tool, httpApis) {
+  const api = httpApis.find((a) => a.name !== undefined && a.name === str(tool.server));
+  if (!api) return undefined;
+  const op = api.operations.find((o) => o.name !== undefined && o.name === str(tool.name));
+  if (!op) return { api: api.name, known: false };
+  return { api: api.name, known: true, method: op.method, url: `${(api.baseUrl ?? '').replace(/\/$/, '')}${op.path ?? ''}`, query: op.query, body: op.body };
+}
+
+/** The tool of a tool step; `http` is present only when the server is an HTTP API. */
+function toolOf(tool, httpApis) {
+  const http = httpRequestOf(tool, httpApis);
+  return { server: str(tool.server), name: str(tool.name), action: [str(tool.server), str(tool.name) ?? '?'].filter(Boolean).join('.'), ...(http ? { http } : {}) };
+}
+
+function stepOf(s, i, httpApis = []) {
   const type = str(s.type) ?? 'agent';
   return {
     id: str(s.id) ?? `#${i}`,
@@ -104,7 +137,7 @@ function stepOf(s, i) {
     when: str(s.when),
     workflow: workflowCallOf(s.workflow),
     // v1alpha5 spec 5.6.7: one tool call with declared arguments, no model and no agent.
-    tool: isObj(s.tool) ? { server: str(s.tool.server), name: str(s.tool.name), action: [str(s.tool.server), str(s.tool.name) ?? '?'].filter(Boolean).join('.') } : undefined,
+    tool: isObj(s.tool) ? toolOf(s.tool, httpApis) : undefined,
     args: isObj(s.args) ? s.args : undefined,
     argsSchema: schemaSummary(s.argsSchema),
     // v1alpha1/v1alpha2: x- keys on the step; v1alpha3: keys of the step's `extensions` object.
@@ -263,7 +296,8 @@ export function buildModel(manifest) {
 
   // kind: Agent is one agent whose fields are in spec (spec 6).
   const agents = kind === 'Agent' ? [{ ...agentOf({ id: meta.name, ...spec }, 0), pointer: '/spec' }] : list(spec.agents).filter(isObj).map((a, i) => agentOf(a, i));
-  const steps = kind === 'Workflow' ? list(spec.workflow).filter(isObj).map(stepOf) : [];
+  const httpApis = kind === 'Workflow' ? httpApisOf(spec) : [];
+  const steps = kind === 'Workflow' ? list(spec.workflow).filter(isObj).map((s, i) => stepOf(s, i, httpApis)) : [];
   const graph = layoutSteps(steps);
 
   return {
@@ -287,6 +321,7 @@ export function buildModel(manifest) {
     steps,
     graph,
     mcpServers: list(spec.mcpServers).filter(isObj),
+    httpApis,
     secrets: list(spec.secrets).filter(isObj).map((s) => ({ name: str(s.name), source: str(s.source), scope: list(s.scope).map(String) })),
     actionGroups: isObj(spec.actionGroups) ? spec.actionGroups : {},
     permissions: isObj(spec.permissions) ? spec.permissions : undefined,
