@@ -1,5 +1,11 @@
 # AWP Editor
 
+> **This repository moved.** The editor now lives in the repository of the specification:
+> [agenticworkflowprotocol.org/packages/editor](https://github.com/agenticworkflowprotocol/agenticworkflowprotocol.org/tree/main/packages/editor).
+> Issues, pull requests and new releases happen there. The npm package
+> `@agenticworkflowprotocol/editor` is unchanged. This repository is archived and keeps the history and
+> the releases up to 1.0.1.
+
 [![npm](https://img.shields.io/npm/v/@agenticworkflowprotocol/editor?label=npm)](https://www.npmjs.com/package/@agenticworkflowprotocol/editor) [![ci](https://github.com/agenticworkflowprotocol/awp-editor/actions/workflows/ci.yml/badge.svg)](https://github.com/agenticworkflowprotocol/awp-editor/actions/workflows/ci.yml) [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 Viewer and editor for [Agentic Workflow Protocol (AWP)](https://agenticworkflowprotocol.org)
